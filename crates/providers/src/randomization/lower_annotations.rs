@@ -88,7 +88,7 @@ enum Location {
 }
 
 impl Location {
-    /// The direction to the nearer collect.
+    /// Return the direction to the nearer collect.
     ///
     /// Emits at [`Location::Start`] or [`Location::End`] are adjacent to the collect in those positions.
     /// Emits at [`Location::Between`] are deemed nearer to the collect that is on the side of the easy content,
@@ -144,7 +144,7 @@ struct BitMapping {
 }
 
 impl BitMapping {
-    /// The identity map.
+    /// Return the identity map.
     fn identity(num_qubits: usize, num_clbits: usize) -> Self {
         BitMapping {
             qubits: (0..num_qubits).collect(),
@@ -152,7 +152,7 @@ impl BitMapping {
         }
     }
 
-    /// The map a box's own wires take into the scope around it.
+    /// Return the map a box's own wires take into the scope around it.
     fn within(qargs: &[Qubit], cargs: &[Clbit]) -> Self {
         BitMapping {
             qubits: qargs.iter().map(|qubit| qubit.index()).collect(),
@@ -185,7 +185,7 @@ impl BitMapping {
     }
 }
 
-/// State carried while lowering annotations into emits and collects.
+/// The state of one lowering of annotations into emits and collects.
 #[derive(Default)]
 struct LowerAnnotations {
     synths: SynthRegistry,
@@ -359,7 +359,7 @@ fn build_emits(
     Ok(layout)
 }
 
-/// The emits corresponding to a twirl.
+/// Return the emits corresponding to a twirl.
 fn twirl_emits(twirl: &Twirl, span: &Partition<u32>, layout: &mut EmitLayout) -> Result<()> {
     let distribution = twirl
         .distribution
@@ -375,7 +375,7 @@ fn twirl_emits(twirl: &Twirl, span: &Partition<u32>, layout: &mut EmitLayout) ->
     Ok(())
 }
 
-/// The emit corresponding to noise injection.
+/// Return the emit corresponding to noise injection.
 fn noise_emits(
     injection: &InjectNoise,
     dressing: Dressing,
@@ -399,7 +399,7 @@ fn noise_emits(
     Ok(())
 }
 
-/// An emit placing every factor of a sample.
+/// Return an emit placing every factor of a sample.
 fn place_whole_sample(
     distribution: &Arc<dyn Distribution>,
     direction: Direction,
@@ -411,9 +411,9 @@ fn place_whole_sample(
     Ok((emit, wires))
 }
 
-/// The box wires an emit's qargs are placed on for `factors` of `distribution`.
+/// Return the box wires an emit's qargs are placed on for `factors` of `distribution`.
 ///
-/// The factorization read in `factors` order, which may permute the qubits.
+/// The factorization read in `factors` order, which can permute the qubits.
 fn emit_wires(distribution: &Arc<dyn Distribution>, factors: &[u32]) -> Vec<u32> {
     factors
         .iter()
@@ -427,7 +427,7 @@ fn emit_wires(distribution: &Arc<dyn Distribution>, factors: &[u32]) -> Vec<u32>
         .collect()
 }
 
-/// The collect on either side of a box.
+/// Return the collect on either side of a box.
 fn collect_wires(
     span: &Partition<u32>,
     synth: &Arc<dyn Synth>,
@@ -449,7 +449,7 @@ enum Content {
 }
 
 impl Content {
-    /// The nodes of this part in the order they are written.
+    /// Return the nodes of this part in the order they are written.
     fn nodes(&self) -> &[NodeIndex] {
         match self {
             Content::Easy(nodes) | Content::Hard(nodes) => nodes,
@@ -503,7 +503,7 @@ struct KeptBoxMetadata<'a> {
 }
 
 impl<'a> KeptBoxMetadata<'a> {
-    /// The metadata to keep, or `None` if the box carries nothing that needs a box.
+    /// Return the metadata to keep, or `None` if the box holds nothing that needs a box.
     fn declared(
         annotations: Vec<Arc<dyn Annotation>>,
         duration: Option<BoxDuration>,
