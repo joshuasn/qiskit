@@ -136,6 +136,92 @@ impl BitTensor {
         bytes_per_row(&self.shape)
     }
 
+    /// Return the number of rows, that is, the product of every axis but the last.
+    pub(super) fn num_rows(&self) -> usize {
+        num_rows(&self.shape)
+    }
+
+    /// Join tensors along their last axis, without unpacking any row.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `parts` is empty, if a part has no axes, or if two parts differ in their leading
+    /// shape.
+    pub fn concat_last(parts: &[&Self]) -> Self {
+        let (first, rest) = parts
+            .split_first()
+            .expect("a concat joins at least one part");
+        let (_, leading) = first
+            .shape
+            .split_last()
+            .expect("a concat needs a last axis to join along");
+        for part in rest {
+            let (_, other) = part
+                .shape
+                .split_last()
+                .expect("a concat needs a last axis to join along");
+            assert_eq!(leading, other, "the parts share their leading shape");
+        }
+        let total: usize = parts.iter().map(|part| part.num_bits()).sum();
+        let mut shape = leading.to_vec();
+        shape.push(total);
+
+        let width = bytes_per_row(&shape);
+        let mut data = vec![0_u8; num_rows(&shape) * width];
+        let mut position = 0;
+        for part in parts {
+            let part_width = part.bytes_per_row();
+            let part_rows = part.as_bytes().chunks_exact(part_width.max(1));
+            // Each source byte lands shifted across up to two output bytes. The bits of a row's
+            // final byte above its length are zero, so spilling them is writing zeros.
+            let (start, offset) = (position / 8, position % 8);
+            for (bytes, joined) in part_rows.zip(data.chunks_exact_mut(width)) {
+                for (index, &byte) in bytes[..part_width].iter().enumerate() {
+                    joined[start + index] |= byte << offset;
+                    let spilled = if offset == 0 { 0 } else { byte >> (8 - offset) };
+                    if spilled != 0 {
+                        joined[start + index + 1] |= spilled;
+                    }
+                }
+            }
+            position += part.num_bits();
+        }
+        Self::new(data, shape)
+    }
+
+    /// Select positions along the last axis, in the order given, without unpacking any row.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this tensor has no axes, or if an index is not within the last one.
+    pub fn take_last(&self, indices: &[usize]) -> Self {
+        let (&len, leading) = self
+            .shape
+            .split_last()
+            .expect("a take needs a last axis to select along");
+        for &index in indices {
+            assert!(index < len, "an index is within the last axis");
+        }
+        let mut shape = leading.to_vec();
+        shape.push(indices.len());
+
+        let source = self.as_bytes();
+        let source_width = self.bytes_per_row();
+        let width = bytes_per_row(&shape);
+        let mut data = vec![0_u8; num_rows(&shape) * width];
+        for (row, taken) in data.chunks_exact_mut(width).enumerate() {
+            let bits = &source[row * source_width..];
+            for (position, &index) in indices.iter().enumerate() {
+                let bit = bits[index / 8] >> (index % 8) & 1;
+                taken[position / 8] |= bit << (position % 8);
+            }
+        }
+        let data = ArrayD::from_shape_vec(IxDyn(&packed_shape(&shape)), data)
+            .expect("the packed bytes fill the packed shape")
+            .into_shared();
+        Self { data, shape }
+    }
+
     /// Broadcast this tensor to `shape`, right aligning the shapes.
     ///
     /// Returns [`TensorError::ShapeMismatch`] if `shape` cannot be reached that way.
@@ -382,6 +468,29 @@ mod test {
     fn row(num_bits: usize, set: &[usize]) -> BitTensor {
         let values: Vec<bool> = (0..num_bits).map(|bit| set.contains(&bit)).collect();
         bits(&values, &[num_bits])
+    }
+
+    #[test]
+    fn test_take_last_selects_in_the_order_given_and_may_repeat() {
+        // Two rows of ten bits, so a row spans a byte boundary and takes cross it.
+        let values: Vec<bool> = (0..20).map(|bit| bit % 3 == 0).collect();
+        let tensor = bits(&values, &[2, 10]);
+        let taken = tensor.take_last(&[9, 0, 9, 4]);
+        assert_eq!(taken.shape(), [2, 4]);
+        assert_eq!(
+            taken.to_bool_vec(),
+            [
+                values[9], values[0], values[9], values[4], values[19], values[10], values[19],
+                values[14],
+            ]
+        );
+        assert!(padding_is_zero(&taken));
+    }
+
+    #[test]
+    #[should_panic(expected = "an index is within the last axis")]
+    fn test_take_last_rejects_an_index_past_the_row() {
+        row(4, &[1]).take_last(&[4]);
     }
 
     /// Return whether the padding bits of every row of `tensor` are zero, read through the public
